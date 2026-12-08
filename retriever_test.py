@@ -1,23 +1,27 @@
-from langchain_huggingface import HuggingFaceEmbeddings
+"""Teste le retriever seul (sans LLM) sur une question.
+
+Usage :
+    python retriever_test.py "Quelle est l'histoire du fromage saint-donatien ?"
+"""
+
+import sys
+
 from langchain_chroma import Chroma
 
+from config import CHROMA_DIR, get_embeddings
 
-# modele embedding
-embeddings = HuggingFaceEmbeddings(
-    model_name="BAAI/bge-m3",
-    model_kwargs={"device": "cpu"}
-)
+DEFAULT_QUESTION = "Quelle est l'histoire du fromage saint-donatien ?"
 
-# chargement de la base chroma
-vectorstore = Chroma(
-    persist_directory="./chroma_db",
-    embedding_function=embeddings
-)
 
-# retriever avec k=x documents retournés
-retriever = vectorstore.as_retriever(search_kwargs={"k": 7})
+def main() -> None:
+    question = " ".join(sys.argv[1:]) or DEFAULT_QUESTION
+    vectorstore = Chroma(persist_directory=CHROMA_DIR, embedding_function=get_embeddings())
+    retriever = vectorstore.as_retriever(search_kwargs={"k": 7})
 
-# question sur le retriever
-results = retriever.invoke("Quelle est l'histoire du fromage saint-donatien?")
-for r in results:
-    print(f"{r.metadata['nom']} — {r.page_content[:100]}...")
+    print(f"Question : {question}\n")
+    for doc in retriever.invoke(question):
+        print(f"{doc.metadata['nom']} — {doc.page_content[:100]}...")
+
+
+if __name__ == "__main__":
+    main()

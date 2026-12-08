@@ -12,3 +12,4 @@ webdriver-manager
 streamlit
 torchvision
 watchdog
+ragas>=0.3,<0.4  # version testée avec le patch de ragas_evaluation.py

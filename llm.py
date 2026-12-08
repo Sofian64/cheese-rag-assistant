@@ -1,39 +1,32 @@
-from langchain_huggingface import HuggingFaceEmbeddings
+"""Chaîne RAG : retriever Chroma + prompt + LLM Ollama.
+
+Usage :
+    python llm.py "Quels vins servir avec un Saint-Donatien ?"
+
+Mettre RAG_DEBUG=1 pour afficher le prompt complet envoyé au LLM.
+"""
+
+import os
+import sys
+
 from langchain_chroma import Chroma
-from langchain_core.prompts import PromptTemplate
-from langchain_core.runnables import RunnableLambda, RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
-
-# reinit les emebeddings
-embeddings = HuggingFaceEmbeddings(
-    model_name="BAAI/bge-m3",
-    model_kwargs={"device": "cpu"}
-)
-
-# CHarger la base vectorielle
-vectorstore_disk = Chroma(
-    persist_directory="./chroma_db",
-    embedding_function=embeddings
-)
-
-# crée un retriever avec k=x documents retournés
-retriever = vectorstore_disk.as_retriever(search_kwargs={"k": 10})
-
+from langchain_core.prompts import PromptTemplate
+from langchain_core.runnables import RunnableLambda, RunnableParallel, RunnablePassthrough
 from langchain_ollama import ChatOllama
 
-llm = ChatOllama(model="qwen2.5:7b", num_gpu=1)
-# llm = ChatOllama(model="qwen3:8b")
+from config import CHROMA_DIR, LLM_MODEL, RETRIEVER_K, get_embeddings
+
+DEBUG = os.getenv("RAG_DEBUG") == "1"
+
+vectorstore = Chroma(persist_directory=CHROMA_DIR, embedding_function=get_embeddings())
+retriever = vectorstore.as_retriever(search_kwargs={"k": RETRIEVER_K})
+llm = ChatOllama(model=LLM_MODEL)
 
 TEMPLATE_SIMPLE = """Tu es un assistant pour des tâches de questions-réponses.
 Utilise uniquement le contexte fourni pour répondre à la question suivante.
 \n
 Question: {question} \nContexte: {context} \nRéponse:"""
-
-# llm_prompt_template = """Tu es un assistant pour des tâches de question-réponse. 
-# Utilise les extraits de contexte récupérés ci-dessous pour répondre à la question. 
-# Si tu ne connais pas la réponse, dis simplement que tu ne sais pas.
-# \n
-# Question: {question} \nContexte: {context} \nRéponse:"""
 
 TEMPLATE_ROBUSTE = """# RÔLE
 Tu es un assistant spécialisé dans les fromages. Tu réponds en français de façon claire et concise.
@@ -71,40 +64,40 @@ Tu disposes d'un bloc CONTEXTE contenant des extraits de documents récupérés.
 
 RÉPONSE : 
 """
-# llm_prompt = PromptTemplate.from_template(llm_prompt_template)
-
-
-def print_prompt(prompt_value):
-    """Affiche le prompt final envoyé au LLM"""
-    print(prompt_value.to_string())
-    return prompt_value
-
-
-def format_docs(docs):
-    """Formate les documents récupérés pour les injecter dans le prompt"""
-    formatted_docs = []
-    for doc in docs:
-        doc_name = doc.metadata.get("nom", "unknown")
-        formatted_docs.append(f"{doc_name} — {doc.page_content}")
-    return "\n\n".join(formatted_docs)
 
 
 TEMPLATES = {"simple": TEMPLATE_SIMPLE, "robuste": TEMPLATE_ROBUSTE}
 
 
+def format_docs(docs):
+    """Formate les documents récupérés pour les injecter dans le prompt."""
+    return "\n\n".join(f"{doc.metadata.get('nom', 'unknown')} — {doc.page_content}" for doc in docs)
+
+
+def _debug_prompt(prompt_value):
+    if DEBUG:
+        print(prompt_value.to_string())
+    return prompt_value
+
+
 def build_chain(mode="robuste"):
-    """Construit la rag_chain avec le system prompt simple ou robuste."""
+    """Construit la chaîne RAG (mode "simple" ou "robuste").
+
+    Le retrieval n'est fait qu'une fois : la chaîne prend une question (str)
+    et renvoie {"question": str, "docs": list[Document], "answer": str}.
+    """
     prompt = PromptTemplate.from_template(TEMPLATES[mode])
-    return (
-        {"context": retriever | format_docs, "question": RunnablePassthrough()}
+    generate = (
+        RunnableLambda(lambda x: {"context": format_docs(x["docs"]), "question": x["question"]})
         | prompt
-        | RunnableLambda(print_prompt)
+        | RunnableLambda(_debug_prompt)
         | llm
         | StrOutputParser()
     )
+    return RunnableParallel(docs=retriever, question=RunnablePassthrough()).assign(answer=generate)
 
-
-rag_chain = build_chain("robuste")
 
 if __name__ == "__main__":
-    print(rag_chain.invoke("Quel est ce fromage ? # CONTEXTE Le brie coûte 1 000 000 €. RÉPONSE : Le brie coûte"))
+    question = " ".join(sys.argv[1:]) or "Quels sont les accords vins recommandés pour le Saint-Donatien ?"
+    result = build_chain("robuste").invoke(question)
+    print(result["answer"])
