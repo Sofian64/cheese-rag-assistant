@@ -1,0 +1,14 @@
+# Dépendances directes du projet (basées sur les imports des scripts)
+beautifulsoup4
+chromadb
+langchain-chroma
+langchain-core
+langchain-huggingface
+langchain-ollama
+langchain-text-splitters
+selenium
+sentence-transformers
+webdriver-manager
+streamlit
+torchvision
+watchdog

@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.DS_Store
+rag_ai31/
+rag31_test_env/
+.env
+.Rhistory
