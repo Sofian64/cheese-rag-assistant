@@ -1,15 +1,16 @@
-"""Évalue la chaîne RAG (mode robuste) avec RAGAS sur un jeu de questions de référence.
+"""Evaluates the RAG chain (robust mode) with RAGAS on a set of reference questions.
 
-Usage :
+Usage:
     python ragas_evaluation.py
 
-Le juge est le LLM Ollama défini dans config.py. Les scores moyens sont affichés,
-et les scores par question sont enregistrés dans ragas_results.csv.
+The judge is the Ollama LLM set in config.py. Mean scores are printed and
+per-question scores are saved to ragas_results.csv. The test set is in French,
+like the corpus.
 """
 
-# Patch de compatibilité : ragas 0.2.x importe langchain_community.chat_models.vertexai,
-# module supprimé des versions récentes de langchain-community. On fournit un stub
-# (jamais utilisé ici) pour que l'import de ragas fonctionne.
+# Compatibility patch: ragas 0.3.x imports langchain_community.chat_models.vertexai,
+# a module removed from recent langchain-community releases. A stub (never used here)
+# is registered so that importing ragas works.
 import sys
 from types import ModuleType
 
@@ -41,7 +42,7 @@ from llm import build_chain  # noqa: E402
 
 OUTPUT_CSV = "ragas_results.csv"
 
-# dataset de test questions avec réponses
+# Test set: questions and reference answers (in French, like the corpus)
 questions = [
     "Quelle organisation a repris la production fromagère de l'Abbaye de Belloc en 2021 ?",
     "Quels arômes développe l'Abbaye de Belloc avec l'affinage ?",
@@ -70,14 +71,14 @@ verite = [
 
 
 def main() -> None:
-    rag_chain = build_chain("robuste")
+    rag_chain = build_chain("robust")
 
-    # Génération des réponses avec notre pipeline (un seul retrieval par question).
+    # Generate answers with our pipeline (one retrieval per question).
     results = []
     for i, (question, reference) in enumerate(zip(questions, verite), start=1):
-        print(f"Question {i}/{len(questions)} : {question}")
+        print(f"Question {i}/{len(questions)}: {question}")
         output = rag_chain.invoke(question)
-        print(f"Réponse : {output['answer']}\n")
+        print(f"Answer: {output['answer']}\n")
         results.append({
             "user_input": question,
             "response": output["answer"],
@@ -95,7 +96,7 @@ def main() -> None:
 
     print(scores)
     scores.to_pandas().to_csv(OUTPUT_CSV, index=False)
-    print(f"Scores par question enregistrés dans {OUTPUT_CSV}")
+    print(f"Per-question scores saved to {OUTPUT_CSV}")
 
 
 if __name__ == "__main__":

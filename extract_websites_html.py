@@ -7,12 +7,10 @@ from webdriver_manager.chrome import ChromeDriverManager
 import time
 import os
 
-# Commandes utiles :
-# 1) Installer les dépendances :
-#    pip install -r requirements.txt
-# 2) Lancer l'extraction des pages HTML :
-#    python extract_websites_html.py
-# Résultat : les pages sont enregistrées dans le dossier fromages_html/.
+# Downloads every cheese page of leguidedufromage.com into fromages_html/.
+#
+# Usage:
+#    python extract_websites_html.py   (requires Google Chrome)
 
 # ===== CONFIGURATION =====
 BASE_URL = "https://www.leguidedufromage.com"
@@ -31,7 +29,7 @@ COOKIES = [
     {"name": "_pk_ses.1.592f",   "value": "1",        "domain": ".leguidedufromage.com", "path": "/"},
 ]
 
-# ===== INITIALISER SELENIUM =====
+# ===== SELENIUM SETUP =====
 chrome_options = webdriver.ChromeOptions()
 chrome_options.add_argument("--headless")
 chrome_options.add_argument("--disable-blink-features=AutomationControlled")
@@ -44,19 +42,19 @@ driver = webdriver.Chrome(
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-# ===== CHARGER LE DOMAINE ET INJECTER LES COOKIES =====
+# ===== LOAD THE DOMAIN AND INJECT CONSENT COOKIES =====
 driver.get(f"{BASE_URL}/")
 time.sleep(2)
 for cookie in COOKIES:
     driver.add_cookie(cookie)
-print("Cookies ajoutés")
+print("Cookies added")
 
-# ===== UTILITAIRE : ACCEPTER LA BANNIÈRE COOKIES (une seule fois) =====
+# ===== HELPER: ACCEPT THE COOKIE BANNER (once per session) =====
 _banner_handled = False
 
 
 def accept_cookie_banner():
-    """Accepte la bannière cookies une seule fois pour toute la session."""
+    """Accepts the cookie banner once for the whole session."""
     global _banner_handled
     if _banner_handled:
         return
@@ -69,15 +67,15 @@ def accept_cookie_banner():
         )
         btn.click()
         time.sleep(2)
-        print("Bannière cookies acceptée")
+        print("Cookie banner accepted")
         _banner_handled = True
     except Exception:
-        print(" Pas de bannière de cookies")
+        print("No cookie banner")
         _banner_handled = True
 
-# ===== UTILITAIRE : SCROLL POUR CONTENU DYNAMIQUE =====
+# ===== HELPER: SCROLL TO LOAD DYNAMIC CONTENT =====
 def scroll_to_bottom():
-    """Fait défiler la page jusqu'en bas pour déclencher le chargement dynamique."""
+    """Scrolls to the bottom of the page to trigger lazy-loaded content."""
     last_height = driver.execute_script("return document.body.scrollHeight")
     for _ in range(MAX_SCROLLS):
         driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
@@ -87,9 +85,9 @@ def scroll_to_bottom():
             break
         last_height = new_height
 
-# ===== EXTRAIRE LES LIENS FROMAGES D'UNE PAGE DE LISTE =====
+# ===== COLLECT CHEESE LINKS FROM AN INDEX PAGE =====
 def extract_cheese_links(page_num):
-    """Récupère les URLs des fiches fromages pour une page d'index donnée."""
+    """Returns the cheese page URLs listed on one index page."""
     url = f"{BASE_URL}/fromages-i.html?from={page_num}"
     print(f"\nPage {page_num} : {url}")
     driver.get(url)
@@ -100,13 +98,13 @@ def extract_cheese_links(page_num):
     links = []
     for elem in driver.find_elements(By.TAG_NAME, "a"):
         href = elem.get_attribute("href") or ""
-        # Garder uniquement les URLs de fiches fromages (même filtre que le script original)
+        # Keep cheese pages only (their paths end with "-io<id>.html")
         path = href.replace(BASE_URL, "")
         if path.startswith("/") and path.endswith(".html") and "-io" in path:
             filename = path.lstrip("/")
             links.append((href, filename))
 
-    # Dédoublonner tout en gardant l'ordre
+    # Deduplicate while keeping order
     seen = set()
     unique_links = []
     for item in links:
@@ -114,15 +112,15 @@ def extract_cheese_links(page_num):
             seen.add(item[1])
             unique_links.append(item)
 
-    print(f"📌 {len(unique_links)} fromages trouvés")
+    print(f"{len(unique_links)} cheeses found")
     return unique_links
 
-# ===== TÉLÉCHARGER UNE PAGE FROMAGE =====
+# ===== DOWNLOAD ONE CHEESE PAGE =====
 def download_cheese_page(url, filename):
-    """Télécharge et sauvegarde la page HTML d'un fromage."""
+    """Downloads and saves the HTML page of one cheese."""
     filepath = os.path.join(OUTPUT_DIR, filename)
     if os.path.exists(filepath):
-        print(f"Déjà téléchargé : {filename}")
+        print(f"Already downloaded: {filename}")
         return
     try:
         driver.get(url)
@@ -132,11 +130,11 @@ def download_cheese_page(url, filename):
         os.makedirs(os.path.dirname(filepath), exist_ok=True)
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(driver.page_source)
-        print(f"Téléchargé : {filename}")
+        print(f"Downloaded: {filename}")
     except Exception as e:
-        print(f"Erreur pour {url} : {e}")
+        print(f"Error for {url}: {e}")
 
-# ===== BOUCLE PRINCIPALE =====
+# ===== MAIN LOOP =====
 for page_num in PAGES_RANGE:
     cheese_links = extract_cheese_links(page_num)
     for url, filename in cheese_links:
@@ -144,4 +142,4 @@ for page_num in PAGES_RANGE:
         time.sleep(DELAY)
 
 driver.quit()
-print("\nTéléchargement terminé !")
+print("\nDownload complete!")

@@ -1,4 +1,4 @@
-# Dépendances directes du projet (basées sur les imports des scripts)
+# Direct project dependencies (compile with: pip-compile requirements.in)
 beautifulsoup4
 chromadb
 langchain-chroma
@@ -12,4 +12,4 @@ webdriver-manager
 streamlit
 torchvision
 watchdog
-ragas>=0.3,<0.4  # version testée avec le patch de ragas_evaluation.py
+ragas>=0.3,<0.4  # version tested with the patch in ragas_evaluation.py

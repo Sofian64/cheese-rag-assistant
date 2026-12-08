@@ -1,9 +1,9 @@
-"""Chaîne RAG : retriever Chroma + prompt + LLM Ollama.
+"""RAG chain: Chroma retriever + prompt + Ollama LLM.
 
-Usage :
-    python llm.py "Quels vins servir avec un Saint-Donatien ?"
+Usage:
+    python llm.py "Which wines go well with a Saint-Donatien?"
 
-Mettre RAG_DEBUG=1 pour afficher le prompt complet envoyé au LLM.
+Set RAG_DEBUG=1 to print the full prompt sent to the LLM.
 """
 
 import os
@@ -23,12 +23,18 @@ vectorstore = Chroma(persist_directory=CHROMA_DIR, embedding_function=get_embedd
 retriever = vectorstore.as_retriever(search_kwargs={"k": RETRIEVER_K})
 llm = ChatOllama(model=LLM_MODEL)
 
-TEMPLATE_SIMPLE = """Tu es un assistant pour des tâches de questions-réponses.
-Utilise uniquement le contexte fourni pour répondre à la question suivante.
-\n
-Question: {question} \nContexte: {context} \nRéponse:"""
+# Baseline prompt, kept minimal on purpose to compare with the robust one.
+TEMPLATE_SIMPLE = """You are an assistant for question-answering tasks.
+Use only the provided context to answer the following question.
+Answer in the same language as the question.
 
-TEMPLATE_ROBUSTE = """# RÔLE
+Question: {question}
+Context: {context}
+Answer:"""
+
+# Robust prompt, kept in French on purpose: it matches the language of the corpus and is
+# the version the project was tested and evaluated with. It always answers in French.
+TEMPLATE_ROBUST = """# RÔLE
 Tu es un assistant spécialisé dans les fromages. Tu réponds en français de façon claire et concise.
 
 # PÉRIMÈTRE (à vérifier EN PRIORITÉ, avant tout)
@@ -65,12 +71,11 @@ Tu disposes d'un bloc CONTEXTE contenant des extraits de documents récupérés.
 RÉPONSE : 
 """
 
-
-TEMPLATES = {"simple": TEMPLATE_SIMPLE, "robuste": TEMPLATE_ROBUSTE}
+TEMPLATES = {"simple": TEMPLATE_SIMPLE, "robust": TEMPLATE_ROBUST}
 
 
 def format_docs(docs):
-    """Formate les documents récupérés pour les injecter dans le prompt."""
+    """Formats the retrieved documents before injecting them into the prompt."""
     return "\n\n".join(f"{doc.metadata.get('nom', 'unknown')} — {doc.page_content}" for doc in docs)
 
 
@@ -80,11 +85,11 @@ def _debug_prompt(prompt_value):
     return prompt_value
 
 
-def build_chain(mode="robuste"):
-    """Construit la chaîne RAG (mode "simple" ou "robuste").
+def build_chain(mode="robust"):
+    """Builds the RAG chain ("simple" or "robust" mode).
 
-    Le retrieval n'est fait qu'une fois : la chaîne prend une question (str)
-    et renvoie {"question": str, "docs": list[Document], "answer": str}.
+    Retrieval runs only once: the chain takes a question (str) and returns
+    {"question": str, "docs": list[Document], "answer": str}.
     """
     prompt = PromptTemplate.from_template(TEMPLATES[mode])
     generate = (
@@ -98,6 +103,6 @@ def build_chain(mode="robuste"):
 
 
 if __name__ == "__main__":
-    question = " ".join(sys.argv[1:]) or "Quels sont les accords vins recommandés pour le Saint-Donatien ?"
-    result = build_chain("robuste").invoke(question)
+    question = " ".join(sys.argv[1:]) or "Which wines are recommended with the Saint-Donatien?"
+    result = build_chain("robust").invoke(question)
     print(result["answer"])

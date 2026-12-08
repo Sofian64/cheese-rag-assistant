@@ -1,4 +1,4 @@
-"""Configuration centrale du projet (modifiable via variables d'environnement)."""
+"""Central project configuration (every value can be overridden by an environment variable)."""
 
 import os
 
@@ -11,7 +11,7 @@ RETRIEVER_K = int(os.getenv("RAG_RETRIEVER_K", "10"))
 
 
 def get_device() -> str:
-    """Device des embeddings : RAG_DEVICE si défini, sinon cuda > mps > cpu."""
+    """Embedding device: RAG_DEVICE if set, otherwise cuda > mps > cpu."""
     forced = os.getenv("RAG_DEVICE")
     if forced:
         return forced
@@ -25,7 +25,7 @@ def get_device() -> str:
 
 
 def get_embeddings():
-    """Modèle d'embeddings partagé par l'indexation, le retriever et l'évaluation."""
+    """Embedding model shared by indexing, retrieval and evaluation."""
     from langchain_huggingface import HuggingFaceEmbeddings
 
     return HuggingFaceEmbeddings(

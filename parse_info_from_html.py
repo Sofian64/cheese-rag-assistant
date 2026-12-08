@@ -1,15 +1,14 @@
 """
 parse_info_from_html.py
 -----------------------
-Parse les fichiers HTML du dossier fromages_html/ et produit fromages.json.
+Parses the HTML files in fromages_html/ and writes fromages.json.
 
-Usage :
+The JSON keys are kept in French (nom, lait, region...) because they mirror the
+source website and are used as-is by the indexing step.
+
+Usage:
     python parse_info_from_html.py
     python parse_info_from_html.py --input fromages_html --output fromages.json
-
-Commandes utiles :
-    pip install -r requirements.txt
-    python parse_info_from_html.py
 """
 
 import re
@@ -23,11 +22,11 @@ from bs4 import BeautifulSoup
 BASE_URL = "https://www.leguidedufromage.com"
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Helpers de nettoyage
+# Cleaning helpers
 # ──────────────────────────────────────────────────────────────────────────────
 
 def _clean(text: str | None) -> str | None:
-    """Supprime les espaces superflus et les sauts de ligne parasites."""
+    """Collapses extra whitespace and stray line breaks."""
     if text is None:
         return None
     text = text.replace("\xa0", " ")          # &nbsp;
@@ -37,41 +36,41 @@ def _clean(text: str | None) -> str | None:
 
 def _clean_block(tag) -> str | None:
     """
-    Extrait le texte brut d'un bloc HTML (div.content) en préservant
-    les sauts de paragraphe mais en supprimant le balisage.
+    Extracts plain text from an HTML block (div.content), keeping paragraph
+    breaks but removing markup.
     """
     if tag is None:
         return None
-    # Remplace les <br> et <p> par des sauts de ligne avant get_text
+    # Replace <br> and <p> with line breaks before get_text
     for br in tag.find_all(["br", "p"]):
         br.replace_with("\n" + br.get_text())
     text = tag.get_text(separator="\n")
-    # Nettoie les lignes vides multiples
+    # Drop empty lines
     lines = [line.strip() for line in text.splitlines()]
     lines = [l for l in lines if l]
     return "\n".join(lines) or None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Extracteurs par section
+# Section extractors
 # ──────────────────────────────────────────────────────────────────────────────
 
 def _extract_nom(soup: BeautifulSoup) -> str:
-    """Nom depuis le <title> (plus fiable que le div.title)."""
+    """Cheese name from <title> (more reliable than div.title)."""
     title = soup.find("title")
     return _clean(title.get_text()) if title else "Inconnu"
 
 
 def _extract_url(filename: str) -> str:
-    """Reconstruit l'URL depuis le nom de fichier."""
-    # ex: "abbaye-de-belloc-io106.html" → URL complète
+    """Rebuilds the page URL from the file name."""
+    # e.g. "abbaye-de-belloc-io106.html" -> full URL
     return f"{BASE_URL}/{filename}"
 
 
 def _extract_caracteristiques(soup: BeautifulSoup) -> dict:
     """
-    Extrait la box verte (has-background-success-light) :
-    lait, traitement, famille, fermier, forme.
+    Green box (has-background-success-light):
+    milk, treatment, family, farmhouse, shape.
     """
     caract = {}
     box = soup.find("div", class_="has-background-success-light")
@@ -97,19 +96,19 @@ def _extract_caracteristiques(soup: BeautifulSoup) -> dict:
         elif "fa-shapes" in classes:
             caract["forme"] = text
 
-    # Fermier absent = False
+    # No farmhouse icon = False
     caract.setdefault("fermier", False)
     return caract
 
 
 def _extract_zone(soup: BeautifulSoup) -> dict:
     """
-    Extrait la box rouge (has-background-danger-light) :
-    ville, departement, region.
+    Red box (has-background-danger-light):
+    town, department, region.
 
-    Deux structures HTML possibles :
-    - Cas normal  : chaque ligne a son icon-text + <b>valeur</b> sibling
-    - Cas dégradé : un seul div "Région : Département" sans <b> sibling
+    Two possible HTML layouts:
+    - Normal case:   each line has an icon-text + a sibling <b>value</b>
+    - Degraded case: a single div "Region : Department" with no <b> sibling
     """
     zone = {}
     box = soup.find("div", class_="has-background-danger-light")
@@ -122,7 +121,7 @@ def _extract_zone(soup: BeautifulSoup) -> dict:
             continue
         classes = " ".join(icon.get("class", []))
 
-        # Cas normal : la valeur est dans un <b> sibling de l'icon-text
+        # Normal case: the value is in a <b> sibling of the icon-text
         b_sibling = icon_text.find_next_sibling("b")
 
         if "fa-city" in classes:
@@ -138,7 +137,7 @@ def _extract_zone(soup: BeautifulSoup) -> dict:
                 else:
                     zone["region"] = value
             else:
-                # Cas dégradé : "Région : Département" en texte brut dans le div parent
+                # Degraded case: "Region : Department" as plain text in the parent div
                 parent_div = icon_text.find_parent("div")
                 if parent_div:
                     raw = _clean(parent_div.get_text())
@@ -153,12 +152,12 @@ def _extract_zone(soup: BeautifulSoup) -> dict:
 
 def _extract_physique(soup: BeautifulSoup) -> dict:
     """
-    Extrait la box neutre sans couleur :
-    poids, dimensions, affinage, matiere_grasse.
+    Neutral (uncoloured) box:
+    weight, dimensions, ageing, fat content.
     """
     physique = {}
 
-    # La box physique n'a pas de classe couleur, on la trouve par les icônes
+    # This box has no colour class, so it is located through its icons
     icon_map = {
         "fa-weight-hanging":  "poids",
         "fa-ruler-horizontal": "dimensions",
@@ -170,12 +169,12 @@ def _extract_physique(soup: BeautifulSoup) -> dict:
         icon = soup.find("i", class_=lambda c: c and icon_class in c)
         if not icon:
             continue
-        # Remonte au div parent et extrait le texte après l'icône
+        # Go up to the parent div and read the text after the icon
         parent_div = icon.find_parent("div")
         if parent_div:
-            # Supprime les balises icon-text pour garder juste le texte de valeur
+            # Get the text of the whole line
             text = parent_div.get_text(separator=" ")
-            # Retire le label (avant le ":") pour ne garder que la valeur
+            # Drop the label (before ":") and keep the value only
             if ":" in text:
                 value = text.split(":", 1)[1]
                 physique[key] = _clean(value)
@@ -183,6 +182,7 @@ def _extract_physique(soup: BeautifulSoup) -> dict:
     return physique
 
 
+# Strength labels as displayed on the website (scale 1-7).
 puissance_labels = {
     1: "Ennuyeux",
     2: "Discret",
@@ -193,10 +193,10 @@ puissance_labels = {
     7: "Ça déboite"
 }
 
-def _extract_puissance(soup: BeautifulSoup) -> int | None:
+def _extract_puissance(soup: BeautifulSoup) -> dict | None:
     """
-    Extrait la puissance depuis gauge.set(X) dans les scripts.
-    Retourne un entier entre 1 et 7.
+    Strength, read from gauge.set(X) in the page scripts.
+    Returns {"note": 1-7, "label": str}.
     """
     scripts = soup.find_all("script")
     for script in scripts:
@@ -210,13 +210,13 @@ def _extract_puissance(soup: BeautifulSoup) -> int | None:
 
 def _extract_mois_degustation(soup: BeautifulSoup) -> list[str]:
     """
-    Extrait les mois de dégustation optimale.
-    Un mois est "actif" si son icône est fa-solid fa-heart (plein),
-    vs fa-regular fa-heart (vide = non recommandé).
+    Best months to eat the cheese.
+    A month is "active" when its icon is fa-solid fa-heart (filled),
+    as opposed to fa-regular fa-heart (empty = not recommended).
     """
     mois_actifs = []
 
-    # Cherche le bloc dégustation
+    # Find the tasting block
     icon = soup.find("i", class_=lambda c: c and "fa-utensils" in c)
     if not icon:
         return mois_actifs
@@ -230,7 +230,7 @@ def _extract_mois_degustation(soup: BeautifulSoup) -> list[str]:
         if not heart:
             continue
         classes = " ".join(heart.get("class", []))
-        # fa-solid = cœur plein = mois recommandé
+        # fa-solid = filled heart = recommended month
         if "fa-solid" in classes and "fa-regular" not in classes:
             span = col.find("span", class_="has-text-weight-bold")
             if span:
@@ -241,8 +241,8 @@ def _extract_mois_degustation(soup: BeautifulSoup) -> list[str]:
 
 def _extract_fromages_similaires(soup: BeautifulSoup) -> list[str]:
     """
-    Extrait les fromages similaires depuis le bloc "Si vous aimez ce fromage".
-    Retourne une liste de noms (peut être vide).
+    Similar cheeses, from the "Si vous aimez ce fromage" block.
+    Returns a list of names (possibly empty).
     """
     similaires = []
 
@@ -265,14 +265,14 @@ def _extract_fromages_similaires(soup: BeautifulSoup) -> list[str]:
 
 def _extract_accompagnements(soup: BeautifulSoup) -> list[dict]:
     """
-    Extrait les accords vins depuis la section "Accompagnements & accords"
-    (div.my-assoaffitem). Chaque ligne du tableau (tr.my-zoneclic) contient :
-    - td[0] : type de vin (Blanc / Rouge / Rosé...) dans un tag
-    - td[1] : appellation (ex: "AOP Chablis")
-    - td[2] : nom de la cuvée + attribut title (ex: "Vin blanc AOP Chablis")
-    - td[3] : image (ignorée)
-    - td[4] : prix (ex: "15.90 €")
-    Retourne une liste de dicts (peut être vide).
+    Wine pairings, from the "Accompagnements & accords" section
+    (div.my-assoaffitem). Each table row (tr.my-zoneclic) contains:
+    - td[0]: wine type (Blanc / Rouge / Rosé...) inside a tag
+    - td[1]: appellation (e.g. "AOP Chablis")
+    - td[2]: cuvée name + title attribute (e.g. "Vin blanc AOP Chablis")
+    - td[3]: image (ignored)
+    - td[4]: price (e.g. "15.90 €")
+    Returns a list of dicts (possibly empty).
     """
     accompagnements = []
 
@@ -285,7 +285,7 @@ def _extract_accompagnements(soup: BeautifulSoup) -> list[dict]:
         if len(cells) < 3:
             continue
 
-        # Type de vin : dernier <span> du tag (après l'icône)
+        # Wine type: last <span> of the tag (after the icon)
         type_vin = None
         tag = cells[0].find("div", class_="tag")
         if tag:
@@ -296,7 +296,7 @@ def _extract_accompagnements(soup: BeautifulSoup) -> list[dict]:
         appellation = _clean(cells[1].get_text())
         nom = _clean(cells[2].get_text())
 
-        # Prix : on récupère le texte de la cellule contenant le tag de prix
+        # Price: text of the cell that contains the price tag
         prix = None
         for cell in cells[3:]:
             txt = _clean(cell.get_text())
@@ -322,15 +322,15 @@ def _extract_accompagnements(soup: BeautifulSoup) -> list[dict]:
 
 def _extract_recettes(soup: BeautifulSoup) -> list[str]:
     """
-    Extrait les titres de recettes depuis la section "Recettes avec ce fromage".
-    Retourne une liste de titres (peut être vide).
+    Recipe titles, from the "Recettes avec ce fromage" section.
+    Returns a list of titles (possibly empty).
     """
     recettes = []
 
-    # Cherche le div.title contenant "Recettes"
+    # Find the div.title containing "Recettes"
     for title_div in soup.find_all("div", class_="title"):
         if "Recettes" in title_div.get_text():
-            # Le bloc de recettes est dans le div.block suivant
+            # The recipes are in the next div.block
             block = title_div.find_next_sibling("div", class_="block")
             if block:
                 for a in block.find_all("a"):
@@ -344,8 +344,8 @@ def _extract_recettes(soup: BeautifulSoup) -> list[str]:
 
 def _extract_section_texte(soup: BeautifulSoup, titre: str) -> str | None:
     """
-    Extrait le texte d'une section narrative (Présentation, Fabrication, etc.)
-    identifiée par son titre dans un div.title.
+    Text of a narrative section (Présentation, Fabrication, etc.),
+    identified by its (French) title in a div.title.
     """
     for title_div in soup.find_all("div", class_="title"):
         if titre in title_div.get_text():
@@ -358,7 +358,7 @@ def _extract_section_texte(soup: BeautifulSoup, titre: str) -> str | None:
 
 def _extract_petit_truc(soup: BeautifulSoup) -> str | None:
     """
-    Extrait le 'p'tit truc en plus' depuis la notification verte.
+    The "p'tit truc en plus" tip, from the green notification box.
     """
     for title_div in soup.find_all("div", class_="title"):
         if "p'tit truc" in title_div.get_text().lower():
@@ -370,11 +370,11 @@ def _extract_petit_truc(soup: BeautifulSoup) -> str | None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Parser principal
+# Main parser
 # ──────────────────────────────────────────────────────────────────────────────
 
 def parse_file(filepath: Path) -> dict:
-    """Parse un fichier HTML et retourne un dict structuré."""
+    """Parses one HTML file and returns a structured dict."""
     with open(filepath, "r", encoding="utf-8") as f:
         html = f.read()
 
@@ -418,19 +418,19 @@ def parse_file(filepath: Path) -> dict:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Orchestrateur
+# Orchestration
 # ──────────────────────────────────────────────────────────────────────────────
 
 def parse_all(input_dir: str, output_file: str) -> None:
-    """Parse tous les .html du dossier et écrit le fichier JSON de sortie."""
+    """Parses every .html file in the folder and writes the output JSON."""
     input_path = Path(input_dir)
     html_files = sorted(input_path.glob("*.html"))
 
     if not html_files:
-        print(f"Aucun fichier .html trouvé dans '{input_dir}'")
+        print(f"No .html file found in '{input_dir}'")
         return
 
-    print(f"[Parser] {len(html_files)} fichiers HTML trouvés")
+    print(f"[Parser] {len(html_files)} HTML files found")
 
     success = 0
     errors = 0
@@ -442,17 +442,17 @@ def parse_all(input_dir: str, output_file: str) -> None:
             records.append(record)
             success += 1
             if success % 50 == 0:
-                print(f"    ... {success} fromages traités")
+                print(f"    ... {success} cheeses processed")
         except Exception as e:
-            print(f" Erreur sur {filepath.name} : {e}")
+            print(f"Error on {filepath.name}: {e}")
             errors += 1
 
     with open(output_file, "w", encoding="utf-8") as out:
         json.dump(records, out, ensure_ascii=False, indent=2)
 
-    print(f"\n[Parser] {success} fromages exportés → '{output_file}'")
+    print(f"\n[Parser] {success} cheeses exported -> '{output_file}'")
     if errors:
-        print(f"[Parser]  {errors} fichiers en erreur")
+        print(f"[Parser] {errors} files failed")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -460,9 +460,9 @@ def parse_all(input_dir: str, output_file: str) -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Parser HTML -> JSON pour Le Guide du Fromage")
-    ap.add_argument("--input",  default="fromages_html", help="Dossier contenant les fichiers HTML")
-    ap.add_argument("--output", default="fromages.json", help="Fichier JSON de sortie")
+    ap = argparse.ArgumentParser(description="HTML -> JSON parser for Le Guide du Fromage")
+    ap.add_argument("--input",  default="fromages_html", help="Folder containing the HTML files")
+    ap.add_argument("--output", default="fromages.json", help="Output JSON file")
     args = ap.parse_args()
 
     parse_all(args.input, args.output)

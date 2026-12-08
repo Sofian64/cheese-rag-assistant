@@ -1,8 +1,8 @@
-"""Construit la base vectorielle Chroma à partir de fromages.json.
+"""Builds the Chroma vector store from fromages.json.
 
-La base existante est supprimée avant reconstruction pour éviter les doublons.
+Any existing store is deleted first so that documents are never duplicated.
 
-Usage :
+Usage:
     python retriever_init.py
 """
 
@@ -16,13 +16,13 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from config import CHROMA_DIR, DATA_FILE, get_embeddings
 
-# Seuls les documents de plus de 2000 caractères sont découpés.
+# Only documents longer than 2000 characters are split.
 SPLIT_THRESHOLD = 2000
 splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=100)
 
 
 def cheese_to_documents(fromage: dict) -> list[Document]:
-    """Convertit une fiche fromage en Document LangChain (texte + métadonnées)."""
+    """Converts one cheese record into a LangChain Document (text + metadata)."""
     nom = fromage["nom"]
     carac = fromage["caracteristiques"]
     puissance = carac.get("puissance", {})
@@ -38,7 +38,8 @@ def cheese_to_documents(fromage: dict) -> list[Document]:
         "url": fromage.get("url", ""),
     }
 
-    # Bloc principal : caractéristiques structurées.
+    # Main block: structured characteristics. The labels stay in French, like the
+    # rest of the corpus, to match the documents already indexed in chroma_db/.
     accords = " | ".join(
         f"{a.get('type', '')} - {a.get('appellation', '')}"
         for a in carac.get("accompagnements", [])
@@ -53,7 +54,7 @@ Recettes: {', '.join(carac.get('recettes', []))} |
 Accords et accompagnements: {accords}"""
     sections = [metadata_text]
 
-    # Sections textuelles disponibles.
+    # Narrative sections, when available.
     for field in ("texte_presentation", "texte_fabrication", "texte_historique", "texte_petit_truc"):
         text = (fromage.get(field) or "").strip()
         if text:
@@ -65,7 +66,7 @@ Accords et accompagnements: {accords}"""
 
 
 def build_documents(fromages: list[dict]) -> list[Document]:
-    """Convertit toutes les fiches puis découpe les documents trop longs."""
+    """Converts every record, then splits the documents that are too long."""
     docs = [doc for fromage in fromages for doc in cheese_to_documents(fromage)]
     print(f"Total documents: {len(docs)}")
 
@@ -86,16 +87,16 @@ def main() -> None:
     chunks = build_documents(fromages)
 
     if Path(CHROMA_DIR).exists():
-        print(f"Suppression de la base existante : {CHROMA_DIR}")
+        print(f"Deleting existing store: {CHROMA_DIR}")
         shutil.rmtree(CHROMA_DIR)
 
-    print(f"Embedding de {len(chunks)} chunks...")
+    print(f"Embedding {len(chunks)} chunks...")
     Chroma.from_documents(
         documents=chunks,
         embedding=get_embeddings(),
         persist_directory=CHROMA_DIR,
     )
-    print(f"Base vectorielle créée dans {CHROMA_DIR}")
+    print(f"Vector store created in {CHROMA_DIR}")
 
 
 if __name__ == "__main__":

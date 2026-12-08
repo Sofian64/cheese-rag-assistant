@@ -1,51 +1,71 @@
 # 🧀 Cheese RAG Assistant
 
-Assistant de questions-réponses sur les fromages français, basé sur un pipeline **RAG** (Retrieval-Augmented Generation) entièrement local : embeddings `BAAI/bge-m3`, base vectorielle **Chroma**, LLM `qwen2.5:7b` via **Ollama**, interface **Streamlit** et évaluation **RAGAS**.
+A question-answering assistant about French cheeses, built on a fully local **RAG** (Retrieval-Augmented Generation) pipeline: `BAAI/bge-m3` embeddings, a **Chroma** vector store, the `qwen2.5:7b` LLM served by **Ollama**, a **Streamlit** interface and a **RAGAS** evaluation.
 
-Projet réalisé dans le cadre de l'UV AI31 (UTC).
+Built as part of the AI31 course (Information Retrieval) at the Université de Technologie de Compiègne (UTC), France.
 
-## Données
+## Data
 
-- Source : fiches fromages du site [leguidedufromage.com](https://www.leguidedufromage.com).
-- **736 fromages** (365 au lait de vache, 227 de chèvre, 109 de brebis…), structurés dans `fromages.json` : caractéristiques (lait, région, affinage, puissance, mois de dégustation, accords vins…) et textes (présentation, fabrication, historique, astuces).
-- Après découpage : **2188 chunks** indexés dans `chroma_db/`. La base est fournie dans le repo, il n'est donc pas nécessaire de la reconstruire.
+- Source: the cheese records of [leguidedufromage.com](https://www.leguidedufromage.com), a French website.
+- **736 cheeses** (365 cow's milk, 227 goat's milk, 109 sheep's milk…), structured in `fromages.json`: characteristics (milk, region, ageing, strength, best months, wine pairings…) and texts (presentation, production, history, tips).
+- After splitting: **2,188 chunks** indexed in `chroma_db/`. The store ships with the repo, so there is no need to rebuild it.
+- The corpus is in **French**, and so are the JSON keys (`nom`, `lait`, `region`…), which mirror the source website.
 
 ## Pipeline
 
 ```
-extract_websites_html.py   parse_info_from_html.py   retriever_init.py            llm.py / app.py
- Scraping (Selenium)  ──►  Parsing HTML → JSON   ──►  Chunking + embeddings  ──►  Retrieval (k=10)
+extract_websites_html.py   parse_info_from_html.py   retriever_init.py              llm.py / app.py
+ Scraping (Selenium)  ──►  HTML parsing → JSON   ──►  Chunking + embeddings  ──►  Retrieval (k=10)
    fromages_html/            fromages.json             bge-m3 → chroma_db/          + prompt + qwen2.5:7b
 ```
 
-1. **Scraping** : téléchargement des pages HTML des fiches fromages.
-2. **Parsing** : extraction des champs utiles avec BeautifulSoup.
-3. **Indexation** : un document par fromage (caractéristiques + textes). Les documents de plus de 2000 caractères sont découpés en chunks de 1000 caractères (chevauchement de 100).
-4. **Génération** : les 10 chunks les plus proches sont injectés dans le prompt du LLM.
+1. **Scraping**: downloads the HTML page of every cheese.
+2. **Parsing**: extracts the relevant fields with BeautifulSoup.
+3. **Indexing**: one document per cheese (characteristics + texts). Documents longer than 2,000 characters are split into 1,000-character chunks (100-character overlap).
+4. **Generation**: the 10 closest chunks are injected into the LLM prompt.
 
-### Deux modes de prompt
+### Two prompt modes
 
-| Mode | Comportement |
+| Mode | Behaviour |
 |---|---|
-| **Robuste** (par défaut) | Réponses limitées au contexte, refus hors sujet, refus si l'information est absente, protection contre l'injection de prompt et la fuite d'instructions. |
-| **Simple** | Prompt minimal, pour comparer les deux approches. |
+| **Robust** (default) | Answers grounded in the context only, refuses off-topic questions, says so when the information is missing, resists prompt injection and instruction leaks. |
+| **Simple** | Minimal prompt with no safeguards: it answers in any language, does not refuse off-topic questions and is not protected against prompt injection. Used as a baseline to show what the robust prompt adds. |
 
-## Structure du repo
+### Languages
 
-| Fichier | Rôle |
+The corpus is in French, but the assistant can be questioned in **French or English**. `bge-m3` is a multilingual embedding model, so a question in English still retrieves the right French documents.
+
+**Which language does the assistant answer in?**
+
+| Question language | Robust mode | Simple mode |
+|---|---|---|
+| French | French | French |
+| English | **French** | English |
+| Any other language | **French** | Usually the language of the question |
+
+- **The robust mode always answers in French.** Its prompt is written in French, like the corpus, and it is the version the project was tested and evaluated with (see [Evaluation](#evaluation)). Its refusal messages are in French as well.
+- **The simple mode answers in the language of the question.** It has no safeguards and serves as a baseline.
+
+> **Best results in French.** The whole corpus comes from French web pages, so French questions match the documents most closely. English questions work well for questions about a specific cheese. Open questions using technical vocabulary (e.g. "blue-veined" for *pâte persillée*) can retrieve slightly less precise documents.
+
+> **Why not bilingual answers in robust mode?** We tried a version of the robust prompt that answered in French or English depending on the question. With a small local model like `qwen2.5:7b`, it was not reliable: it sometimes mixed both languages in a single answer. We kept the French-only prompt, which behaves consistently.
+
+## Repository structure
+
+| File | Purpose |
 |---|---|
-| `config.py` | Configuration centrale : modèles, chemins, `k`, device |
-| `extract_websites_html.py` | Scraping des pages HTML → `fromages_html/` |
-| `parse_info_from_html.py` | Parsing HTML → `fromages.json` |
-| `retriever_init.py` | Construction (ou reconstruction) de la base Chroma |
-| `retriever_test.py` | Test du retriever seul, sans LLM |
-| `llm.py` | Chaîne RAG (prompts simple et robuste) |
-| `app.py` | Interface Streamlit |
-| `ragas_evaluation.py` | Évaluation RAGAS sur 10 questions de référence |
+| `config.py` | Central configuration: models, paths, `k`, device |
+| `extract_websites_html.py` | Scraping of the HTML pages → `fromages_html/` |
+| `parse_info_from_html.py` | HTML parsing → `fromages.json` |
+| `retriever_init.py` | Builds (or rebuilds) the Chroma store |
+| `retriever_test.py` | Tests the retriever alone, without the LLM |
+| `llm.py` | RAG chain (simple and robust prompts) |
+| `app.py` | Streamlit interface |
+| `ragas_evaluation.py` | RAGAS evaluation on 10 reference questions |
 
 ## Installation
 
-Prérequis : **Python 3.12** (les dépendances de `requirements.txt` sont figées pour cette version) et [Ollama](https://ollama.com/download).
+Requirements: **Python 3.12** (the versions in `requirements.txt` are pinned for it) and [Ollama](https://ollama.com/download).
 
 ```bash
 python3.12 -m venv .venv
@@ -55,54 +75,54 @@ pip install -r requirements.txt
 ollama pull qwen2.5:7b
 ```
 
-Le modèle d'embeddings `BAAI/bge-m3` (~2 Go) est téléchargé automatiquement au premier lancement.
+The `BAAI/bge-m3` embedding model (~2 GB) is downloaded automatically on first run.
 
-## Utilisation
+## Usage
 
 ```bash
-# Interface web (http://localhost:8501)
+# Web interface (http://localhost:8501)
 streamlit run app.py
 
-# En ligne de commande
-python llm.py "Quels vins servir avec un Saint-Donatien ?"
+# Command line
+python llm.py "Which wines go well with a Saint-Donatien?"
 
-# Tester uniquement le retriever
-python retriever_test.py "Quelle est l'histoire du Rocamadour ?"
+# Retriever only
+python retriever_test.py "What is the history of Rocamadour?"
 ```
 
-### Reconstruire les données (optionnel)
+### Rebuilding the data (optional)
 
 ```bash
-python extract_websites_html.py   # scraping (nécessite Chrome)
+python extract_websites_html.py   # scraping (requires Google Chrome)
 python parse_info_from_html.py    # → fromages.json
-python retriever_init.py          # supprime puis reconstruit chroma_db/
+python retriever_init.py          # deletes and rebuilds chroma_db/
 ```
 
 ## Configuration
 
-Les réglages sont dans `config.py` et peuvent être modifiés par variables d'environnement :
+Settings live in `config.py` and can be overridden with environment variables:
 
-| Variable | Défaut | Description |
+| Variable | Default | Description |
 |---|---|---|
-| `RAG_LLM_MODEL` | `qwen2.5:7b` | Modèle Ollama |
-| `RAG_EMBEDDING_MODEL` | `BAAI/bge-m3` | Modèle d'embeddings (reconstruire la base si vous le changez) |
-| `RAG_DEVICE` | auto (`cuda` > `mps` > `cpu`) | Device des embeddings |
-| `RAG_RETRIEVER_K` | `10` | Nombre de chunks récupérés |
-| `RAG_CHROMA_DIR` | `./chroma_db` | Dossier de la base vectorielle |
-| `RAG_DEBUG` | désactivé | `1` pour afficher le prompt complet envoyé au LLM |
+| `RAG_LLM_MODEL` | `qwen2.5:7b` | Ollama model |
+| `RAG_EMBEDDING_MODEL` | `BAAI/bge-m3` | Embedding model (rebuild the store if you change it) |
+| `RAG_DEVICE` | auto (`cuda` > `mps` > `cpu`) | Embedding device |
+| `RAG_RETRIEVER_K` | `10` | Number of retrieved chunks |
+| `RAG_CHROMA_DIR` | `./chroma_db` | Vector store folder |
+| `RAG_DEBUG` | off | Set to `1` to print the full prompt sent to the LLM |
 
-Exemple : `RAG_LLM_MODEL=qwen3:8b streamlit run app.py`
+Example: `RAG_LLM_MODEL=qwen3:8b streamlit run app.py`
 
-## Évaluation
+## Evaluation
 
 ```bash
 python ragas_evaluation.py
 ```
 
-Le script évalue le mode robuste sur 10 questions avec réponses de référence. Les métriques sont : *Context Precision*, *Context Recall*, *Faithfulness* et *Response Relevancy*. Le juge est le même LLM Ollama. Les scores par question sont enregistrés dans `ragas_results.csv`.
+The script evaluates the robust mode on 10 questions with reference answers. The test set is in French, like the corpus. The metrics are *Context Precision*, *Context Recall*, *Faithfulness* and *Response Relevancy*, and the judge is the same Ollama LLM. Per-question scores are saved to `ragas_results.csv`.
 
-## Dépannage
+## Troubleshooting
 
-- **« Impossible de générer la réponse »** : vérifier qu'Ollama tourne (`ollama serve`) et que le modèle est installé (`ollama pull qwen2.5:7b`).
-- **Erreur liée à `mps` ou `cuda`** : forcer le CPU avec `RAG_DEVICE=cpu`.
-- **Réponses hors sujet ou vides** : vérifier que `chroma_db/` existe, ou le reconstruire avec `python retriever_init.py`.
+- **"Could not generate an answer"**: make sure Ollama is running (`ollama serve`) and the model is installed (`ollama pull qwen2.5:7b`).
+- **`mps` or `cuda` error**: force the CPU with `RAG_DEVICE=cpu`.
+- **Empty or off-topic answers**: check that `chroma_db/` exists, or rebuild it with `python retriever_init.py`.
